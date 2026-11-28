@@ -1,0 +1,65 @@
+name: Build and deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build
+
+      - name: Install Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git /tmp/emsdk
+          cd /tmp/emsdk
+          ./emsdk install 7.0.1
+          ./emsdk activate 7.0.1
+
+      - name: Fetch emulator sources
+        run: |
+          git clone --depth 1 https://github.com/Shubin123/kytyps5_emscripten /tmp/port
+          git clone --depth 1 https://github.com/InoriRus/Kyty.git /tmp/port/upstream
+          git clone --depth 1 https://github.com/Shubin123/kytyps5_web /tmp/web
+
+      - name: Compile the WebAssembly emulator
+        run: |
+          cd /tmp/port
+          EMSDK=/tmp/emsdk bash tools/web/build.sh
+          ls -la build-web/bin
+
+      - name: Assemble the site
+        run: |
+          mkdir -p dist/runtime
+          cp /tmp/web/web/index.html /tmp/web/web/style.css /tmp/web/web/app.js \
+             /tmp/web/web/audio.js /tmp/web/web/diagnostics.js /tmp/web/web/input.js \
+             /tmp/web/web/coi-serviceworker.js dist/
+          cp /tmp/port/build-web/bin/kytyps5.js /tmp/port/build-web/bin/kytyps5.wasm dist/runtime/
+          touch dist/.nojekyll
+          du -sh dist && ls -la dist dist/runtime
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
